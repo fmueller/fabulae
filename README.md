@@ -10,6 +10,23 @@ you assemble a structure (YAML) and let Fabulae render readable prose or scene d
 for exploration and repeatability: explore your story space by generating candidates, comparing variants, keeping what
 resonates, and exporting to clean artifacts.
 
+## Try a project without a model
+
+Install [uv](https://docs.astral.sh/uv/), then run:
+
+```sh
+git clone https://github.com/fmueller/fabulae.git
+cd fabulae
+uv sync --locked
+uv run --locked fabulae init ../my-novel
+uv run --locked fabulae validate ../my-novel
+uv run --locked fabulae shapes heros-journey
+```
+
+Edit `../my-novel/plot.yml` and validate again. Keeping the story outside the checkout keeps your drafts out of code commits. `init` refuses to replace existing template files unless you pass `--force`. The examples below use `fabulae` directly. From a checkout, prefix each command with `uv run --locked`.
+
+`create`, `build` and model suggestions need an OpenAI-compatible provider. Set `FABULAE_LLM_BASE_URL`, `FABULAE_LLM_MODEL` and the provider's `FABULAE_LLM_API_KEY` in your environment. **Changing the URL does not clear the key.** Fabulae falls back to `OPENAI_BASE_URL` and `OPENAI_API_KEY` independently. For a provider without authentication, unset both key variables first so Fabulae doesn't send an unrelated credential.
+
 ## Supported Formats
 
 Fabulae supports multiple narrative formats via the `format` field in `plot.yml`:
@@ -21,8 +38,6 @@ Fabulae supports multiple narrative formats via the `format` field in `plot.yml`
 | `short-story` | Scenes, beats (chapters optional) | Single-sitting narratives |
 | `micro-prose` | Fragments | Flash fiction, vignettes |
 | `poem` | Stanzas or lines | Poetry, lyrics, verse |
-
-See `templates/` for examples of each format.
 
 ## Story Shapes
 
@@ -40,7 +55,7 @@ Story shapes are pre-defined narrative templates that provide structural scaffol
 - `transformation` - Fundamental change
 - `fall-redemption` - Downfall and recovery
 
-Use `fabulae shapes` to list all available shapes and `fabulae shape <id>` to see details.
+Use `fabulae shapes` to list all available shapes and `fabulae shapes <id>` to see details.
 
 ## Project Layout (v0.1.0)
 
@@ -64,21 +79,16 @@ Key rules:
 - Scenes can have a `time` field for temporal context (e.g., "dawn", "three years later").
 - Explicit scene order (via `chapter.scene_ids` or `plot.scene_ids`) overrides file order.
 
-Templates:
-- `templates/novel` – Novel with chapters, scenes, and beats
-- `templates/novella` – Novella with scenes and a smaller starter scope
-- `templates/short-story` – Short story with a tight scene-based outline
-- `templates/poem` – Poetry with stanzas
-- `templates/micro-prose` – Flash fiction with fragments
+The [bundled templates](src/fabulae/data/templates) vary by format. The novel includes characters and world facts, while the poem starts with stanzas.
 
 ## CLI
 
 - `fabulae validate <dir>` validates a project directory.
 - `fabulae version` prints the current version.
 - `fabulae init [--format FORMAT] <dir>` scaffolds a new project from a template.
-- `fabulae create [OPTIONS] <dir>` generates a complete project from an idea using LLM.
+- `fabulae create [OPTIONS] <dir>` generates a project from an idea using a model.
 - `fabulae shapes` lists all available story shapes.
-- `fabulae shape <id>` shows details of a specific story shape.
+- `fabulae shapes <id>` shows details of a specific story shape.
 - `fabulae history [OPTIONS] <dir>` views or manages project history.
 - `fabulae build [OPTIONS] <dir>` generates complete narrative output from a project.
 
@@ -101,6 +111,8 @@ fabulae init -f micro-prose my-flash-fiction
 Available formats: `novel`, `novella`, `short-story`, `micro-prose`, `poem`
 
 ### Creating a Project from an Idea
+
+Novels, novellas and short stories start as outlines. Add `--full` to generate beats and details as well. Poems and micro-prose always use full generation.
 
 ```bash
 # Generate a project with default settings
@@ -144,8 +156,8 @@ fabulae create --idea "A fantasy epic" --seed 42 my-fantasy
 fabulae shapes
 
 # Show details of a specific shape
-fabulae shape heros-journey
-fabulae shape betrayal-arc
+fabulae shapes heros-journey
+fabulae shapes betrayal-arc
 ```
 
 ### Managing Project Entities
@@ -266,42 +278,9 @@ output/
     └── fragments/          # Individual fragments (for micro-prose)
 ```
 
-## How We Work
+## Contributing
 
-- **Start here**: Read [CURRENT.md](CURRENT.md) for what's happening now
-- **Task board**: Tasks live in `backlog/` — run `backlog board` to view
-- **Specs**: Non-trivial changes get an [OpenSpec](openspec/) change folder
-- **ADRs & Learnings**: Architecture decisions in `docs/decisions/`, patterns and gotchas in `docs/learnings/`
-- **Changelog**: [CHANGELOG.md](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/)
-- **Roadmap**: [ROADMAP.md](ROADMAP.md) shows Now / Next / Later milestones
-- **Commits**: [Conventional Commits](https://www.conventionalcommits.org/) enforced via pre-commit hook
-- **Full agent instructions**: See [AGENTS.md](AGENTS.md)
-
-## Development
-
-### Setup
-
-```bash
-git clone https://github.com/fmueller/fabulae.git
-cd fabulae
-uv sync --locked --all-extras --dev
-uv run pre-commit install
-uv run pre-commit install --hook-type commit-msg
-```
-
-### Running from Source
-
-```bash
-uv run fabulae --help
-```
-
-### Testing
-
-```bash
-uv run ruff check   # Lint
-uv run mypy         # Type check
-uv run pytest       # Run tests
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, offline tests, Taskrail and release checks. The [roadmap](ROADMAP.md) describes upcoming work and the [changelog](CHANGELOG.md) records shipped and unreleased changes.
 
 ## License
 

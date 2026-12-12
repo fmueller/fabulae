@@ -11,3 +11,11 @@ run = [
   "git config --local core.hooksPath \"$(git rev-parse --path-format=absolute --git-common-dir)/hooks\"",
   "lefthook install --force",
 ]
+
+[tasks.check]
+description = "Validate planning, lint, type-check and test"
+run = "bash scripts/check.sh"
+
+[tasks."check:dist"]
+description = "Build and test the release distributions without publishing"
+run = "bash scripts/check-dist.sh"
