@@ -33,9 +33,6 @@ from fabulae.features.create.service import (
     _extract_text_from_style,
     _resolve_language,
     _write_artifact,
-    _write_config,
-    _write_plot,
-    _write_style,
     run_stage,
 )
 from fabulae.features.create.shutdown import graceful_shutdown
@@ -223,11 +220,6 @@ async def _generate_micro_prose_sequential_inner(
                 options=options,
             )
 
-            def validate_fragment(output: FragmentOutput, slot_id: str = fragment_slot.id) -> str | None:
-                if output.id != slot_id:
-                    return f"Fragment ID {output.id!r} does not match expected {slot_id!r}."
-                return None
-
             fragment_result = await run_stage(
                 result_type=FragmentOutput,
                 system_prompt=build_fragment_prompt_v2(context),
@@ -235,16 +227,12 @@ async def _generate_micro_prose_sequential_inner(
                 config=llm_config,
                 expected_language=expected_language,
                 extract_text=lambda f: f.content,
-                validate=validate_fragment,
                 error_mode=ErrorMode.WARN,
                 on_json_error=on_json_error,
                 json_guard_config=json_guard_config,
             )
 
-            # Convert to domain model and add to state
-            fragment_data = fragment_result.output.model_dump(exclude_none=True)
-            # Map 'content' to 'text' for the Fragment model if needed
-            fragment = Fragment.model_validate(fragment_data)
+            fragment = Fragment(id=fragment_slot.id, **fragment_result.output.model_dump(exclude={"id"}))
             state.fragments.append(fragment)
 
             # Update generation state
@@ -280,12 +268,6 @@ async def _generate_micro_prose_sequential_inner(
         )
 
     progress.success("Project assembled")
-
-    # Write final project files
-    if artifacts_dir:
-        _write_config(project.config, artifacts_dir)
-        _write_style(project.style, project.config, artifacts_dir)
-        _write_plot(project.plot, project.config, artifacts_dir)
 
     return project
 

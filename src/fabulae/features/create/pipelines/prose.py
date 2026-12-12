@@ -93,11 +93,6 @@ from fabulae.features.create.service import (
     _validate_world_fact_output,
     _validate_world_plan_output,
     _write_artifact,
-    _write_characters,
-    _write_config,
-    _write_plot,
-    _write_style,
-    _write_world,
     run_stage,
 )
 from fabulae.features.create.shapes.loader import load_shape, load_shape_from_file
@@ -1063,14 +1058,6 @@ async def _generate_prose_inner(
             world=world,
             style=style,
         )
-
-        # Write project files if artifacts_dir provided
-        if artifacts_dir:
-            _write_config(project_config, artifacts_dir)
-            _write_style(style, project_config, artifacts_dir)
-            _write_characters(characters, project_config, artifacts_dir)
-            _write_world(world, project_config, artifacts_dir)
-            _write_plot(plot, project_config, artifacts_dir)
 
     if progress:
         progress.success("Project assembled")

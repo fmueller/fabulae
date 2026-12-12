@@ -16,7 +16,7 @@ from fabulae.features.create.schemas import (
     SceneSketchOutput,
 )
 from fabulae.llm import LLMConfig
-from fabulae.models import Plot, Project, ProjectConfig
+from fabulae.models import Plot, Project, ProjectConfig, Scene
 
 
 class TestOutlineSchemas:
@@ -401,7 +401,7 @@ async def test_dispatcher_routes_to_outline_when_full_false(monkeypatch: pytest.
         assert format == "novel"
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="novel", premise="Test premise"),
+            plot=Plot(format="novel", premise="Test premise", scenes=[Scene(id="scene-01")]),
             characters=[],
             world=None,
             style=None,
@@ -479,7 +479,7 @@ async def test_dispatcher_routes_to_prose_when_full_true(monkeypatch: pytest.Mon
         assert format == "novel"
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="novel", premise="Test premise"),
+            plot=Plot(format="novel", premise="Test premise", scenes=[Scene(id="scene-01")]),
             characters=[],
             world=None,
             style=None,

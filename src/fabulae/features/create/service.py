@@ -39,6 +39,7 @@ from fabulae.features.create.schemas import (
     WorldFactOutput,
     WorldPlanOutput,
 )
+from fabulae.history.manager import FABULAE_DIR
 from fabulae.llm import LLMConfig, create_agent
 from fabulae.llm.guards import GuardsConfig, run_with_guards
 from fabulae.llm.json_guard import JsonErrorType, JsonGuardConfig
@@ -46,19 +47,14 @@ from fabulae.llm.language_guard import LanguageGuardConfig, detect_language
 from fabulae.models import (
     AVAILABLE_FORMATS,
     Character,
-    CharactersFile,
     Fragment,
     LiteratureFormat,
-    Plot,
     Project,
-    ProjectConfig,
-    ProjectPaths,
     Scene,
     Stanza,
     Style,
-    World,
     WorldFact,
-    _dump_plot,
+    save_project,
     save_yaml_file,
 )
 from fabulae.prompts import format_project_context
@@ -526,6 +522,8 @@ def _validate_scene_output(
 def _validate_fragment_plan_output(output: FragmentPlanOutput) -> str | None:
     if not output.premise:
         return "Fragment plan is missing a premise."
+    if not output.fragments:
+        return "Fragment plan must contain at least one fragment."
     seen: set[str] = set()
     for fragment in output.fragments:
         if fragment.id in seen:
@@ -611,44 +609,13 @@ def _build_scene_prompt_context(scene_context: SceneContext) -> dict[str, object
     return context
 
 
-def _write_config(config: ProjectConfig, output_dir: Path) -> None:
-    save_yaml_file(output_dir / "fabulae.yml", config.model_dump(exclude_none=True))
-
-
 def _artifact_root(output_dir: Path) -> Path:
-    return output_dir / ".fabulae" / "create"
+    return output_dir / FABULAE_DIR / "create"
 
 
 def _write_artifact(output_dir: Path, name: str, payload: dict[str, object]) -> None:
     artifact_path = _artifact_root(output_dir) / name
     save_yaml_file(artifact_path, payload)
-
-
-def _write_style(style: Style | None, config: ProjectConfig, output_dir: Path) -> None:
-    if style is None:
-        return
-    paths = config.paths or ProjectPaths()
-    save_yaml_file(output_dir / paths.style, style.model_dump(exclude_none=True, by_alias=True))
-
-
-def _write_characters(characters: list[Character], config: ProjectConfig, output_dir: Path) -> None:
-    paths = config.paths or ProjectPaths()
-    save_yaml_file(
-        output_dir / paths.characters,
-        CharactersFile(characters=characters).model_dump(exclude_none=True),
-    )
-
-
-def _write_world(world: World | None, config: ProjectConfig, output_dir: Path) -> None:
-    if world is None:
-        return
-    paths = config.paths or ProjectPaths()
-    save_yaml_file(output_dir / paths.world, world.model_dump(exclude_none=True))
-
-
-def _write_plot(plot: Plot, config: ProjectConfig, output_dir: Path) -> None:
-    paths = config.paths or ProjectPaths()
-    save_yaml_file(output_dir / paths.plot, _dump_plot(plot))
 
 
 def _style_hint(style: StyleOutput) -> str:
@@ -911,6 +878,11 @@ def _validate_format(format_name: LiteratureFormat) -> None:
         raise ValueError(f"Unknown format: {format_name}. Available: {available}")
 
 
+def _check_destination(output_dir: Path) -> None:
+    if any(entry.name != FABULAE_DIR for entry in output_dir.iterdir()):
+        raise FileExistsError(f"Refusing to overwrite files in {output_dir}. Use an empty directory.")
+
+
 async def generate_project_from_idea(
     idea: str,
     format_name: LiteratureFormat,
@@ -920,6 +892,8 @@ async def generate_project_from_idea(
     progress: Callable[[str], None] | None = None,
     options: CreateOptions | None = None,
     create_progress: CreateProgress | None = None,
+    *,
+    persist: bool = True,
 ) -> Project:
     """Generate a complete Fabulae project from an idea.
 
@@ -937,12 +911,14 @@ async def generate_project_from_idea(
         progress: Optional progress callback function (deprecated, use create_progress)
         options: Optional creation options
         create_progress: Optional CreateProgress instance for timing and status
+        persist: Save the validated project. If false, only generation artifacts are written.
 
     Returns:
         A complete Project object with all narrative elements
 
     Raises:
         ValueError: If format is invalid or idea is empty
+        FileExistsError: If persisting to a directory containing files outside .fabulae
         CreateProjectError: If generation fails
     """
     _validate_format(format_name)
@@ -954,6 +930,8 @@ async def generate_project_from_idea(
 
     # Create output directory and artifacts directory
     output_dir.mkdir(parents=True, exist_ok=True)
+    if persist:
+        _check_destination(output_dir)
     artifacts_dir = _artifact_root(output_dir)
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1049,6 +1027,16 @@ async def generate_project_from_idea(
         # This should never happen due to _validate_format, but for safety
         raise ValueError(f"Unsupported format: {format_name}")
 
+    for fragment in project.plot.fragments:
+        if not fragment.content.strip():
+            raise CreateProjectError(f"Fragment {fragment.id!r} has blank content.")
+    for stanza in project.plot.stanzas:
+        if not any(line.strip() for line in stanza.lines):
+            raise CreateProjectError(f"Stanza {stanza.id!r} must have at least one nonblank line.")
+
+    if persist:
+        _check_destination(output_dir)
+        save_project(project, output_dir)
     return project
 
 
@@ -1061,6 +1049,8 @@ def generate_project_from_idea_sync(
     progress: Callable[[str], None] | None = None,
     options: CreateOptions | None = None,
     create_progress: CreateProgress | None = None,
+    *,
+    persist: bool = True,
 ) -> Project:
     """Synchronous wrapper for generate_project_from_idea."""
     return asyncio.run(
@@ -1073,6 +1063,7 @@ def generate_project_from_idea_sync(
             progress=progress,
             options=options,
             create_progress=create_progress,
+            persist=persist,
         )
     )
 

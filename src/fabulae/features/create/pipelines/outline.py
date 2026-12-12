@@ -45,11 +45,6 @@ from fabulae.features.create.service import (
     _resolve_language,
     _validate_style_output,
     _write_artifact,
-    _write_characters,
-    _write_config,
-    _write_plot,
-    _write_style,
-    _write_world,
     run_stage,
 )
 from fabulae.features.create.shapes.loader import load_shape, load_shape_from_file
@@ -313,15 +308,6 @@ async def generate_outline_only(
         )
 
     progress.success("Project assembled")
-
-    # Write project files if artifacts_dir provided
-    if artifacts_dir:
-        _write_config(project.config, artifacts_dir)
-        _write_style(project.style, project.config, artifacts_dir)
-        _write_characters(project.characters, project.config, artifacts_dir)
-        if project.world:
-            _write_world(project.world, project.config, artifacts_dir)
-        _write_plot(project.plot, project.config, artifacts_dir)
 
     return project
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, cast
 
 import typer
-from pydantic import ValidationError
+import yaml
 
 from fabulae.cli_options import model_option, seed_option, temperature_option
 from fabulae.features.create.errors import ErrorType, classify_error, get_error_guidance
@@ -287,12 +287,12 @@ def register_create_command(app: typer.Typer) -> None:
             "language": language_code,
         }
 
-        with history_manager.track_action(
-            action=ActionType.CREATE,
-            command=f"fabulae create {directory} --format {format_name}",
-            parameters=history_params,
-        ):
-            try:
+        try:
+            with history_manager.track_action(
+                action=ActionType.CREATE,
+                command=f"fabulae create {directory} --format {format_name}",
+                parameters=history_params,
+            ):
                 # Pipeline reports progress directly via CreateProgress
                 project = generate_project_from_idea_sync(
                     idea_text,
@@ -303,27 +303,22 @@ def register_create_command(app: typer.Typer) -> None:
                     progress=None,
                     options=create_options,
                     create_progress=progress,
+                    persist=False,
                 )
-            except CreateProjectError as exc:
-                error_message = _format_generation_error(exc, config.model)
-                progress.error(error_message)
-                raise typer.Exit(code=1) from exc
-            except (ValidationError, ValueError) as exc:
-                progress.error(f"Create failed: {exc}")
-                raise typer.Exit(code=1) from exc
 
-            # Validate generated content for quality issues
-            quality_warnings = validate_title_diversity(project)
-            for warning in quality_warnings:
-                progress.warn(warning)
+                for warning in validate_title_diversity(project):
+                    progress.warn(warning)
+                for warning in sanitize_project(project):
+                    progress.warn(warning)
 
-            # Sanitize project to remove orphaned entities
-            sanitize_warnings = sanitize_project(project)
-            for warning in sanitize_warnings:
-                progress.warn(warning)
-
-            with progress.stage("Writing project files..."):
-                save_project(project, directory)
+                with progress.stage("Writing project files..."):
+                    save_project(project, directory)
+        except CreateProjectError as exc:
+            progress.error(_format_generation_error(exc, config.model))
+            raise typer.Exit(code=1) from exc
+        except (ValueError, OSError, yaml.YAMLError) as exc:
+            progress.error(f"Create failed: {exc}")
+            raise typer.Exit(code=1) from exc
 
         character_count = len(project.characters)
         scene_count = len(project.plot.scenes)

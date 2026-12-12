@@ -44,9 +44,6 @@ from fabulae.features.create.service import (
     _validate_fragment_plan_output,
     _validate_style_output,
     _write_artifact,
-    _write_config,
-    _write_plot,
-    _write_style,
     run_stage,
 )
 from fabulae.features.create.shutdown import graceful_shutdown
@@ -140,8 +137,6 @@ async def generate_micro_prose(
 
     # Write artifacts if directory provided
     if artifacts_dir:
-        _write_config(config, artifacts_dir)
-        _write_style(style, config, artifacts_dir)
         _write_artifact(artifacts_dir, "style.yml", style_output.model_dump(exclude_none=True, by_alias=True))
 
     # Initialize generation state for graceful shutdown
@@ -324,10 +319,6 @@ async def _generate_micro_prose_inner(
 
         config.title = plot.title
         config.metadata = metadata
-
-        if artifacts_dir:
-            _write_plot(plot, config, artifacts_dir)
-            _write_config(config, artifacts_dir)
 
         # Build and return project
         project = Project(

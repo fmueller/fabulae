@@ -33,9 +33,6 @@ from fabulae.features.create.service import (
     _extract_text_from_style,
     _resolve_language,
     _write_artifact,
-    _write_config,
-    _write_plot,
-    _write_style,
     run_stage,
 )
 from fabulae.features.create.shutdown import graceful_shutdown
@@ -226,11 +223,8 @@ async def _generate_poem_sequential_inner(
 
             def validate_stanza(
                 output: StanzaOutput,
-                slot_id: str = stanza_slot.id,
                 expected_lines: int = stanza_slot.line_count,
             ) -> str | None:
-                if output.id != slot_id:
-                    return f"Stanza ID {output.id!r} does not match expected {slot_id!r}."
                 if len(output.lines) != expected_lines:
                     return f"Stanza has {len(output.lines)} lines but expected {expected_lines}."
                 return None
@@ -248,9 +242,7 @@ async def _generate_poem_sequential_inner(
                 json_guard_config=json_guard_config,
             )
 
-            # Convert to domain model and add to state
-            stanza_data = stanza_result.output.model_dump(exclude_none=True)
-            stanza = Stanza.model_validate(stanza_data)
+            stanza = Stanza(id=stanza_slot.id, **stanza_result.output.model_dump(exclude={"id"}))
             state.stanzas.append(stanza)
 
             # Update generation state
@@ -286,12 +278,6 @@ async def _generate_poem_sequential_inner(
         )
 
     progress.success("Project assembled")
-
-    # Write final project files
-    if artifacts_dir:
-        _write_config(project.config, artifacts_dir)
-        _write_style(project.style, project.config, artifacts_dir)
-        _write_plot(project.plot, project.config, artifacts_dir)
 
     return project
 

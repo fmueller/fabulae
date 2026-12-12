@@ -9,6 +9,7 @@ import pytest
 from fabulae.features.create.service import CreateProjectError, ErrorMode, StageResult, run_stage
 from fabulae.llm import LLMConfig
 from fabulae.llm.language_guard import LanguageGuardResult
+from fabulae.models import Fragment, Scene
 
 
 def test_error_mode_values() -> None:
@@ -337,7 +338,7 @@ async def test_dispatcher_routes_novel_to_prose_pipeline(monkeypatch: pytest.Mon
         assert format == "novel"
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="novel", premise="Test premise"),
+            plot=Plot(format="novel", premise="Test premise", scenes=[Scene(id="scene-01")]),
             characters=[],
             world=None,
             style=None,
@@ -382,7 +383,7 @@ async def test_dispatcher_routes_novella_to_prose_pipeline(monkeypatch: pytest.M
         called["format"] = format
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="novella", premise="Test premise"),
+            plot=Plot(format="novella", premise="Test premise", scenes=[Scene(id="scene-01")]),
             characters=[],
             world=None,
             style=None,
@@ -424,7 +425,7 @@ async def test_dispatcher_routes_short_story_to_prose_pipeline(monkeypatch: pyte
         called["format"] = format
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="short-story", premise="Test premise"),
+            plot=Plot(format="short-story", premise="Test premise", scenes=[Scene(id="scene-01")]),
             characters=[],
             world=None,
             style=None,
@@ -467,7 +468,7 @@ async def test_dispatcher_routes_micro_prose_to_micro_prose_pipeline(
         called["micro_prose"] = True
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="micro-prose", premise="Test premise"),
+            plot=Plot(format="micro-prose", premise="Test premise", fragments=[Fragment(id="frag", content="A line.")]),
             characters=[],
             world=None,
             style=None,
@@ -508,7 +509,7 @@ async def test_dispatcher_routes_poem_to_poem_pipeline(monkeypatch: pytest.Monke
         called["poem"] = True
         return Project(
             config=ProjectConfig(version="1.0.0", title="Test"),
-            plot=Plot(format="poem", premise="Test premise"),
+            plot=Plot(format="poem", premise="Test premise", lines=["A line."]),
             characters=[],
             world=None,
             style=None,

@@ -25,12 +25,14 @@ from fabulae.features.create.schemas import (
     FragmentPlanItem,
     FragmentPlanOutput,
     OutlineContentOutput,
+    OutlineOutput,
     OutlineSceneOutput,
     PlotOutlineOutput,
     PoemPlanOutput,
     PremiseOutput,
     SceneContentOutput,
     SceneOutput,
+    SceneSketchOutput,
     StanzaOutput,
     StanzaPlanItem,
     StyleOutput,
@@ -38,6 +40,9 @@ from fabulae.features.create.schemas import (
     WorldFactPlanItem,
     WorldPlanOutput,
 )
+from fabulae.features.create.structure import generate_micro_prose_graph, generate_poem_graph
+from fabulae.history.manager import HistoryManager
+from fabulae.history.models import ActionType
 from fabulae.llm import LLMConfig
 from fabulae.main import app
 from fabulae.models import (
@@ -49,8 +54,10 @@ from fabulae.models import (
     ProjectPaths,
     Scene,
     Stanza,
+    load_project,
     load_yaml_file,
 )
+from tests.conftest import strip_ansi
 
 runner = CliRunner()
 
@@ -458,6 +465,7 @@ def test_create_command_reads_idea_from_file(
         progress: Callable[[str], None] | None = None,
         options: object = None,
         create_progress: object = None,
+        persist: bool = True,
     ) -> Project:
         captured.append(idea)
         return _minimal_project(format_name)
@@ -488,6 +496,7 @@ def test_create_command_prompts_for_idea(
         progress: Callable[[str], None] | None = None,
         options: object = None,
         create_progress: object = None,
+        persist: bool = True,
     ) -> Project:
         captured.append(idea)
         return _minimal_project(format_name)
@@ -509,6 +518,165 @@ def test_create_command_rejects_existing_directory(tmp_path: Path) -> None:
     result = runner.invoke(app, ["create", str(existing), "--idea", "Test", "--format", "novel"])
     assert result.exit_code != 0
     assert "already exists" in result.output
+
+
+def test_direct_generation_preserves_existing_project(prose_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    before = {path.name: path.read_bytes() for path in prose_project.glob("*.yml")}
+    outputs: dict[type[object], list[object]] = {
+        StyleOutput: [StyleOutput(language="en")],
+        OutlineOutput: [OutlineOutput(premise="Replacement.", scenes=[SceneSketchOutput(id="scene-01")])],
+    }
+    monkeypatch.setattr(create_service, "create_agent", _fake_agent_factory(outputs))
+
+    with pytest.raises(FileExistsError):
+        create_service.generate_project_from_idea_sync(
+            "A story.", "novel", LLMConfig(), prose_project, options=CreateOptions(no_shape=True)
+        )
+    assert {path.name: path.read_bytes() for path in prose_project.glob("*.yml")} == before
+    assert not (prose_project / ".fabulae").exists()
+
+
+def test_force_create_rejects_malformed_retained_world(prose_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (prose_project / "world.yml").write_text("facts: [")
+    before = {path.name: path.read_bytes() for path in prose_project.glob("*.yml")}
+    outputs: dict[type[object], list[object]] = {
+        StyleOutput: [StyleOutput(language="en")],
+        OutlineOutput: [OutlineOutput(premise="Replacement.", scenes=[SceneSketchOutput(id="scene-01")])],
+    }
+    monkeypatch.setattr(create_service, "create_agent", _fake_agent_factory(outputs))
+    result = runner.invoke(app, ["create", str(prose_project), "-i", "New story", "--no-shape", "--force"])
+    assert isinstance(result.exception, SystemExit) and result.exit_code == 1
+    assert "world.yml" in strip_ansi(result.output)
+    assert {path.name: path.read_bytes() for path in prose_project.glob("*.yml")} == before
+
+
+@pytest.mark.parametrize("format_name", ["novel", "micro-prose"])
+def test_failed_create_force_preserves_project(
+    prose_project: Path, monkeypatch: pytest.MonkeyPatch, format_name: str
+) -> None:
+    history = HistoryManager(prose_project)
+    with history.track_action(ActionType.INIT, "fabulae init", {}):
+        pass
+    previous = history.get_history()
+    before = {path.name: path.read_bytes() for path in prose_project.glob("*.yml")}
+    outputs: dict[type[object], list[object]] = {StyleOutput: [StyleOutput(language="en")]}
+    if format_name == "novel":
+        outputs[OutlineOutput] = [OutlineOutput(premise="No scenes.")] * 3
+        artifact = "01-style.yml"
+        reason = "at least one scene"
+    else:
+        outputs[FragmentPlanOutput] = [FragmentPlanOutput(premise="No fragments.")] * 3
+        artifact = "style.yml"
+        reason = "at least one fragment"
+    monkeypatch.setattr(create_service, "create_agent", _fake_agent_factory(outputs))
+
+    result = runner.invoke(
+        app,
+        ["create", str(prose_project), "-i", "New story", "-f", format_name, "-p", "batch", "--no-shape", "--force"],
+    )
+
+    assert result.exit_code == 1
+    assert {path.name: path.read_bytes() for path in prose_project.glob("*.yml")} == before
+    assert (prose_project / ".fabulae" / "create" / artifact).is_file()
+    assert reason in strip_ansi(result.output)
+    assert isinstance(result.exception, SystemExit)
+    failed, *earlier = history.get_history()
+    assert earlier == previous
+    assert failed.action == ActionType.CREATE
+    assert failed.result == "failed"
+    assert failed.error_message and reason in failed.error_message
+
+
+def test_invalid_generation_leaves_only_artifacts_until_successful_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outputs: dict[type[object], list[object]] = {
+        StyleOutput: [StyleOutput(language="en"), StyleOutput(language="en")],
+        OutlineOutput: [
+            OutlineOutput(premise="Empty."),
+            OutlineOutput(premise="A second chance.", scenes=[SceneSketchOutput(id="scene-01")]),
+        ],
+    }
+    monkeypatch.setattr(create_service, "create_agent", _fake_agent_factory(outputs))
+    target = tmp_path / "new"
+    options = CreateOptions(no_shape=True)
+
+    with pytest.raises(ValueError, match="at least one scene"):
+        create_service.generate_project_from_idea_sync("A story.", "novel", LLMConfig(), target, options=options)
+    assert not list(target.glob("*.yml"))
+    assert (target / ".fabulae" / "create" / "02-outline.yml").is_file()
+
+    project = create_service.generate_project_from_idea_sync("A story.", "novel", LLMConfig(), target, options=options)
+    assert load_project(target) == project
+    assert project.plot.premise == "A second chance."
+
+
+@pytest.mark.parametrize(("format_name", "reason"), [("micro-prose", "blank content"), ("poem", "nonblank line")])
+def test_batch_generation_rejects_blank_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, format_name: LiteratureFormat, reason: str
+) -> None:
+    outputs: dict[type[object], list[object]] = {StyleOutput: [StyleOutput(language="en")]}
+    if format_name == "micro-prose":
+        outputs[FragmentPlanOutput] = [_fragment_plan()]
+        outputs[FragmentOutput] = [FragmentOutput(id="frag-01", content=" \t")]
+    else:
+        outputs[PoemPlanOutput] = [_poem_plan()]
+        outputs[StanzaOutput] = [StanzaOutput(id="stanza-01", lines=["", " ", "\t"])]
+    monkeypatch.setattr(create_service, "create_agent", _fake_agent_factory(outputs))
+
+    with pytest.raises(create_service.CreateProjectError, match=reason):
+        create_service.generate_project_from_idea_sync(
+            "At sea.", format_name, LLMConfig(), tmp_path, options=CreateOptions(pipeline="batch")
+        )
+    assert not list(tmp_path.glob("*.yml"))
+
+
+@pytest.mark.parametrize("blank_final", [False, True])
+@pytest.mark.parametrize("format_name", ["micro-prose", "poem"])
+def test_sequential_create_uses_planned_ids_when_model_repeats_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, format_name: str, blank_final: bool
+) -> None:
+    outputs: dict[type[object], list[object]] = {
+        StyleOutput: [StyleOutput(language="en")],
+        PremiseOutput: [PremiseOutput(premise="At sea.")],
+    }
+    if format_name == "micro-prose":
+        fragments = generate_micro_prose_graph(0.5, 42).fragment_slots
+        expected = [fragment.id for fragment in fragments]
+        outputs[FragmentOutput] = [FragmentOutput(id="fragment-01", content=slot.id) for slot in fragments]
+        if blank_final:
+            outputs[FragmentOutput][-1] = FragmentOutput(id="fragment-01", content=" ")
+        reason = "blank content"
+    else:
+        stanzas = generate_poem_graph(0.5, 42).stanza_slots
+        expected = [stanza.id for stanza in stanzas]
+        outputs[StanzaOutput] = [
+            StanzaOutput(id="stanza-01", lines=[slot.id] + [""] * (slot.line_count - 1)) for slot in stanzas
+        ]
+        if blank_final:
+            outputs[StanzaOutput][-1] = StanzaOutput(id="stanza-01", lines=[" "] * stanzas[-1].line_count)
+        reason = "nonblank line"
+    assert len(expected) > 1
+    monkeypatch.setattr(create_service, "create_agent", _fake_agent_factory(outputs))
+
+    target = tmp_path / "story"
+    result = runner.invoke(
+        app, ["create", str(target), "-i", "At sea.", "-f", format_name, "-p", "sequential", "--seed", "42"]
+    )
+
+    if blank_final:
+        assert result.exit_code == 1, result.output
+        assert reason in strip_ansi(result.output)
+        assert not list(target.glob("*.yml"))
+        return
+
+    assert result.exit_code == 0, result.output
+    plot = load_project(target).plot
+    if format_name == "micro-prose":
+        actual = [(fragment.id, fragment.content) for fragment in plot.fragments]
+    else:
+        actual = [(stanza.id, stanza.lines[0]) for stanza in plot.stanzas]
+    assert actual == [(slot_id, slot_id) for slot_id in expected]
 
 
 @pytest.mark.parametrize(
@@ -538,6 +706,7 @@ def test_create_command_writes_format_to_plot(
         progress: Callable[[str], None] | None = None,
         options: object = None,
         create_progress: object = None,
+        persist: bool = True,
     ) -> Project:
         return _minimal_project(format_name)
 
@@ -578,6 +747,7 @@ def test_create_command_passes_language_override(
         progress: Callable[[str], None] | None = None,
         options: CreateOptions | None = None,
         create_progress: object = None,
+        persist: bool = True,
     ) -> Project:
         captured_options.append(options)
         return _minimal_project(format_name)
@@ -610,6 +780,7 @@ def test_create_command_passes_seed(
         progress: Callable[[str], None] | None = None,
         options: object = None,
         create_progress: object = None,
+        persist: bool = True,
     ) -> Project:
         captured.append(config.seed)
         return _minimal_project(format_name)
