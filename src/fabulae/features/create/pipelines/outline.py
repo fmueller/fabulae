@@ -262,11 +262,22 @@ async def generate_outline_only(
         "locations": count_ranges.get("world_facts", (4, 8)),  # Reuse world_facts count for locations
     }
 
+    user_prompt = (
+        f"Create an outline for this idea: {idea.strip()}\n\n"
+        f"Variation: {options.variation} (0 = follow the premise closely, 1 = explore unexpected turns)."
+    )
+    if shape:
+        guidance = shape.model_dump_json(exclude_defaults=True, include={"name", "description", "required_beats"})
+        user_prompt += (
+            "\nReflect the following story shape and its required beats in the scene summaries. "
+            f"Do not add beat objects to the outline.\n{guidance}"
+        )
+
     with maybe_stage(progress, "Creating outline..."):
         outline_result = await run_stage(
             result_type=OutlineOutput,
             system_prompt=build_outline_only_prompt(format_name, style_output, outline_ranges),
-            user_prompt=f"Create an outline for this idea: {idea.strip()}",
+            user_prompt=user_prompt,
             config=llm_config,
             expected_language=expected_language,
             extract_text=_extract_text_from_outline,

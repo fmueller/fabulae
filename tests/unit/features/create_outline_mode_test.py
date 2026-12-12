@@ -655,9 +655,9 @@ class TestOutlineShapeAutoSelection:
         shape_selection_called = False
         selected_shape_id = "mystery-reveal"
 
-        # Create a mock StoryShape
-        mock_shape = MagicMock(spec=StoryShape)
-        mock_shape.id = selected_shape_id
+        from fabulae.features.create.shapes.loader import load_shape
+
+        mock_shape = load_shape(selected_shape_id)
 
         async def mock_select_shape(idea: str, config: LLMConfig) -> StoryShape:
             nonlocal shape_selection_called
@@ -695,6 +695,9 @@ class TestOutlineShapeAutoSelection:
             if call_count == 1:
                 result.output = style_output
             else:
+                prompt = kwargs["system_prompt"] + kwargs["user_prompt"]
+                assert mock_shape.required_beats[0].description.strip() in prompt
+                assert "0.82" in prompt
                 result.output = outline_output
             return result
 
@@ -705,7 +708,7 @@ class TestOutlineShapeAutoSelection:
 
         # Run generate_outline_only without shape options
         llm_config = LLMConfig(model="test-model")
-        options = CreateOptions()  # No shape, no no_shape
+        options = CreateOptions(variation=0.82)
         progress = CreateProgress()
 
         project = await generate_outline_only(
@@ -774,6 +777,8 @@ class TestOutlineShapeAutoSelection:
             if call_count == 1:
                 result.output = style_output
             else:
+                assert "Variation: 0.23" in kwargs["user_prompt"]
+                assert "required_beats" not in kwargs["user_prompt"]
                 result.output = outline_output
             return result
 
@@ -784,7 +789,7 @@ class TestOutlineShapeAutoSelection:
 
         # Run generate_outline_only with no_shape=True
         llm_config = LLMConfig(model="test-model")
-        options = CreateOptions(no_shape=True)
+        options = CreateOptions(no_shape=True, variation=0.23)
         progress = CreateProgress()
 
         project = await generate_outline_only(
@@ -815,9 +820,7 @@ class TestOutlineShapeAutoSelection:
         from fabulae.features.create.progress import CreateProgress
         from fabulae.models import StoryShape
 
-        # Create a mock StoryShape
-        mock_shape = MagicMock(spec=StoryShape)
-        mock_shape.id = "betrayal-arc"
+        mock_shape = StoryShape(id="betrayal-arc", name="Betrayal", description="A friend breaks a promise.")
 
         async def mock_select_shape(idea: str, config: LLMConfig) -> StoryShape:
             return mock_shape
