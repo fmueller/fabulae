@@ -14,6 +14,7 @@ def model_option() -> str:
             DEFAULT_MODEL,
             "--model",
             "-m",
+            envvar="FABULAE_LLM_MODEL",
             help="LLM model to use.",
         ),
     )
@@ -26,6 +27,7 @@ def temperature_option() -> float:
             DEFAULT_TEMPERATURE,
             "--temperature",
             "-t",
+            envvar="FABULAE_LLM_TEMPERATURE",
             help="LLM temperature (0.0-2.0).",
             min=0.0,
             max=2.0,
@@ -62,6 +64,7 @@ def seed_option() -> int | None:
         typer.Option(
             None,
             "--seed",
+            envvar="FABULAE_LLM_SEED",
             help="Seed for deterministic generation (if supported by the provider).",
         ),
     )

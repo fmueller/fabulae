@@ -42,6 +42,37 @@ def test_no_command_shows_help() -> None:
     assert "Fabulae" in result.output
 
 
+@pytest.mark.parametrize(
+    ("command", "agent_module"),
+    [
+        (["create", "new", "--idea", "A letter", "--no-shape", "--force"], "create.service"),
+        (["build", "."], "build.scene_builder"),
+        (["character", "suggest", "."], "entities.generation.character"),
+    ],
+)
+def test_provider_settings_reach_agent(
+    prose_project: Path, monkeypatch: pytest.MonkeyPatch, command: list[str], agent_module: str
+) -> None:
+    from unittest.mock import Mock
+
+    from fabulae.llm import create_agent
+
+    agent = Mock(wraps=create_agent)
+    monkeypatch.setattr(f"fabulae.features.{agent_module}.create_agent", agent)
+    monkeypatch.chdir(prose_project)
+    monkeypatch.setenv("FABULAE_LLM_MODEL", "configured-model")
+    monkeypatch.setenv("FABULAE_LLM_TEMPERATURE", "0.31")
+    monkeypatch.setenv("FABULAE_LLM_SEED", "19")
+    runner.invoke(app, command)
+    config = agent.call_args.args[2]
+    assert (config.model, config.temperature, config.seed) == ("configured-model", 0.31, 19)
+
+    monkeypatch.setenv("FABULAE_LLM_SEED", "0")
+    runner.invoke(app, [*command, "--model", "explicit-model", "--temperature", "0"])
+    config = agent.call_args.args[2]
+    assert (config.model, config.temperature, config.seed) == ("explicit-model", 0.0, 0)
+
+
 def test_validate_command_succeeds(tmp_path: Path) -> None:
     """Validate command succeeds for a minimal project."""
     import yaml
