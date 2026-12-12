@@ -86,6 +86,14 @@ class TestHistoryManager:
         assert entries[0].result == "failed"
         assert entries[0].error_message == "Test error"
 
+    def test_interrupted_build_records_cancellation(self, tmp_path: Path) -> None:
+        manager = HistoryManager(tmp_path)
+
+        with pytest.raises(KeyboardInterrupt), manager.track_action(ActionType.BUILD, "fabulae build", {}):
+            raise KeyboardInterrupt
+
+        assert manager.get_history()[0].result == "cancelled"
+
     def test_track_action_disabled_does_not_record(self, tmp_path: Path) -> None:
         """track_action should not record when disabled."""
         manager = HistoryManager(tmp_path, enabled=False)

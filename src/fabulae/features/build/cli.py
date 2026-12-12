@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Annotated, Literal
 
 import typer
@@ -108,7 +109,6 @@ def register_build_command(app: typer.Typer) -> None:
         if output is None:
             output = project_dir / "output"
 
-        # Create timestamped build directory
         timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
         seed_suffix = f"_seed{seed}" if seed is not None else ""
         build_dir = output / f"{timestamp}{seed_suffix}"
@@ -144,7 +144,6 @@ def register_build_command(app: typer.Typer) -> None:
             "temperature": config.temperature,
             "seed": seed,
             "output_format": output_format,
-            "output_dir": str(build_dir),
             "pipeline": actual_pipeline,
             "enhanced": actual_enhanced,
         }
@@ -167,6 +166,11 @@ def register_build_command(app: typer.Typer) -> None:
                     )
 
                 with progress.task("Writing output files..."):
+                    try:
+                        build_dir.mkdir(parents=True)
+                    except FileExistsError:
+                        build_dir = Path(mkdtemp(dir=output, prefix=f"{build_dir.name}_"))
+                    history_params["output_dir"] = str(build_dir)
                     write_build_output(result, build_dir, output_format)
 
         except Exception as exc:

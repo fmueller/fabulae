@@ -114,6 +114,9 @@ class HistoryManager:
 
         try:
             yield
+        except KeyboardInterrupt:
+            result = "cancelled"
+            raise
         except Exception as e:
             result = "failed"
             error_message = str(e)

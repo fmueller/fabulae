@@ -5,12 +5,15 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import yaml
+from pydantic import BaseModel, ValidationError
 from typer.testing import CliRunner
 
+from fabulae.features.build import schemas
 from fabulae.features.build.schemas import (
     BuildMetadata,
     BuildOptions,
@@ -21,6 +24,8 @@ from fabulae.features.build.schemas import (
     SceneOutput,
 )
 from fabulae.features.build.writer import write_build_output
+from fabulae.history.manager import HistoryManager
+from fabulae.llm import FakeAgent
 from fabulae.main import app
 
 runner = CliRunner()
@@ -179,6 +184,63 @@ def create_novella_project_without_chapters(tmp_path: Path) -> Path:
 class TestBuildCommand:
     """Tests for build CLI command."""
 
+    def test_colliding_builds_keep_both_drafts_and_record_their_paths(self, tmp_path: Path) -> None:
+        create_short_story_project(tmp_path)
+        output = tmp_path / "drafts"
+        summary = SimpleNamespace(output=schemas.ContinuitySummary(summary="A decision."))
+        with patch("fabulae.features.build.cli.datetime") as clock, patch.object(FakeAgent, "run") as run:
+            clock.now.return_value = datetime(2026, 1, 2, 3, 4, 5)
+            for prose in ("She left.", "She stayed."):
+                scene = schemas.EnhancedSceneProseOutput(
+                    title="The choice", beats=[schemas.BeatProseOutput(beat_id="beat-01", prose=prose, word_count=2)]
+                )
+                run.side_effect = [SimpleNamespace(output=scene), summary]
+                result = runner.invoke(app, ["build", str(tmp_path), "--output", str(output), "--seed", "42"])
+                assert result.exit_code == 0, result.output
+
+        paths = {Path(entry.parameters["output_dir"]) for entry in HistoryManager(tmp_path).get_history()}
+        assert output / "2026-01-02_030405_seed42" in paths
+        assert {(path / "story.md").read_text() for path in paths} == {"She left.", "She stayed."}
+
+    def test_empty_enhanced_scene_fails_without_writing_a_draft(self, tmp_path: Path) -> None:
+        create_short_story_project(tmp_path)
+
+        async def run(agent: FakeAgent[BaseModel], prompt: str) -> SimpleNamespace:
+            data = {"title": "The choice", "beats": [], "summary": "A decision."}
+            return SimpleNamespace(output=agent.output_type.model_validate(data))
+
+        with patch.object(FakeAgent, "run", run):
+            result = runner.invoke(app, ["build", str(tmp_path)])
+
+        assert result.exit_code == 1
+        assert "Build failed" in strip_ansi(result.output)
+        assert not (tmp_path / "output").exists()
+        assert HistoryManager(tmp_path).get_history()[0].result == "failed"
+
+    @pytest.mark.parametrize("format_name", ["novel", "poem"])
+    def test_build_rejects_blank_rendered_text(self, tmp_path: Path, format_name: str) -> None:
+        if format_name == "novel":
+            create_novel_project(tmp_path)
+        else:
+            create_poem_lines_project(tmp_path)
+
+        async def run(agent: FakeAgent[BaseModel], prompt: str) -> SimpleNamespace:
+            data = {
+                "title": "Only a title",
+                "beats": [{"beat_id": "beat-01", "prose": "# ", "word_count": 0}],
+                "summary": "A decision.",
+                "content": "# ",
+            }
+            return SimpleNamespace(output=agent.output_type.model_validate(data))
+
+        with patch.object(FakeAgent, "run", run):
+            result = runner.invoke(app, ["build", str(tmp_path), "--format", "txt"])
+
+        assert result.exit_code == 1, result.output
+        assert "rendered narrative is empty" in strip_ansi(result.output)
+        assert not list((tmp_path / "output").glob("*/*"))
+        assert HistoryManager(tmp_path).get_history()[0].result == "failed"
+
     def test_build_help_shows_options(self) -> None:
         """Build command help shows all options."""
         result = runner.invoke(app, ["build", "--help"])
@@ -226,6 +288,23 @@ class TestBuildCommand:
 
 class TestBuildSchemas:
     """Tests for build output schemas."""
+
+    @pytest.mark.parametrize(
+        ("schema", "data"),
+        [
+            (schemas.EnhancedSceneProseOutput, {"title": "Only a title"}),
+            (schemas.BeatProseOutput, {"beat_id": "beat-01", "prose": " \n", "word_count": 1}),
+            (schemas.SceneProseOutput, {"title": "Only a title", "content": "\t"}),
+            (schemas.FragmentProseOutput, {"content": ""}),
+            (schemas.EnhancedFragmentProseOutput, {"content": " "}),
+            (schemas.StanzaProseOutput, {"lines": []}),
+            (schemas.EnhancedStanzaProseOutput, {"lines": [" ", "\n"]}),
+            (schemas.PoemProseOutput, {"content": "\n\n"}),
+        ],
+    )
+    def test_rejects_empty_model_prose(self, schema: type[BaseModel], data: dict[str, object]) -> None:
+        with pytest.raises(ValidationError):
+            schema.model_validate(data)
 
     def test_build_metadata_serialization(self) -> None:
         """BuildMetadata serializes correctly."""
@@ -291,6 +370,12 @@ class TestBuildWriter:
             timestamp=datetime(2024, 1, 15, 14, 30, 52),
             version="0.1.0",
         )
+
+    def test_title_alone_is_not_a_draft(self, tmp_path: Path) -> None:
+        output = BuildOutput(metadata=self._create_metadata(), full_text=" \n", total_word_count=0)
+        with pytest.raises(ValueError, match="rendered narrative is empty"):
+            write_build_output(output, tmp_path)
+        assert not list(tmp_path.iterdir())
 
     def test_write_build_output_creates_files(self, tmp_path: Path) -> None:
         """Writer creates expected output files."""
@@ -1331,6 +1416,14 @@ class TestEnhancedBuild:
         assert "Previous Hooks" in prompt
         assert "The door slammed shut." in prompt
         assert "She ran into the night." in prompt
+        assert "beat-01" in prompt
+
+    def test_beatless_scene_prompt_requests_one_complete_beat(self) -> None:
+        from fabulae.features.build.prompts import build_enhanced_scene_prompt
+        from fabulae.models import Scene
+
+        prompt = build_enhanced_scene_prompt(Scene(id="scene-01"), [], None, [], None, "", "A brief tale.")
+        assert "one beat" in prompt.lower()
         assert "beat-01" in prompt
 
     def test_cli_shows_pipeline_and_enhanced_options(self) -> None:

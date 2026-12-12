@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -168,6 +169,21 @@ def _format_chapter(chapter: ChapterOutput, output_format: OutputFormat) -> str:
     return separator.join(parts)
 
 
+def _narrative_parts(result: BuildOutput) -> Iterator[str]:
+    """Exclude titles, hooks and separators added when assembling the draft."""
+    if result.chapters:
+        for chapter in result.chapters:
+            yield from (scene.content for scene in chapter.scenes)
+    elif result.scenes:
+        yield from (scene.content for scene in result.scenes)
+    elif result.fragments:
+        yield from (fragment.content for fragment in result.fragments)
+    elif result.stanzas:
+        yield from ("\n".join(stanza.lines) for stanza in result.stanzas)
+    else:
+        yield result.full_text
+
+
 def write_build_output(
     result: BuildOutput,
     output_dir: Path,
@@ -180,6 +196,11 @@ def write_build_output(
         output_dir: Directory to write output files to.
         output_format: Output format (md, txt, html).
     """
+    if not result.full_text.strip() or (
+        output_format == "txt" and not any(_strip_markdown(part).strip() for part in _narrative_parts(result))
+    ):
+        raise ValueError("The rendered narrative is empty")
+
     output_dir.mkdir(parents=True, exist_ok=True)
     title = result.metadata.project_name
 
@@ -191,10 +212,8 @@ def write_build_output(
     ext = output_format
 
     # Write combined story with title header
-    full_text = result.full_text
-    if title and title != "Untitled":
-        full_text = f"# {title}\n\n{full_text}"
-    story_content = _format_content(full_text, output_format, title)
+    header = f"# {title}\n\n" if title and title != "Untitled" else ""
+    story_content = _format_content(header + result.full_text, output_format, title)
     story_path = output_dir / f"story.{ext}"
     story_path.write_text(story_content)
 

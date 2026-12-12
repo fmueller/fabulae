@@ -4,12 +4,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 # Pipeline mode type
 BuildPipelineMode = Literal["sequential", "batch"]
+
+
+def _validate_stanza(lines: list[str]) -> list[str]:
+    if not any(line.strip() for line in lines):
+        raise ValueError("A stanza must contain at least one nonblank line")
+    return lines
+
+
+NonBlankText = Annotated[str, Field(pattern=r"\S")]
+StanzaLines = Annotated[list[str], AfterValidator(_validate_stanza)]
 
 
 @dataclass
@@ -32,7 +42,7 @@ class BeatProseOutput(BaseModel):
     """Generated prose for a single beat within a scene."""
 
     beat_id: str
-    prose: str = Field(description="The generated prose for this beat")
+    prose: NonBlankText = Field(description="The generated prose for this beat")
     word_count: int = Field(ge=0)
 
 
@@ -41,21 +51,21 @@ class EnhancedSceneProseOutput(BaseModel):
 
     title: str = Field(description="Short scene title, 2-5 words")
     hook: SceneHook | None = None
-    beats: list[BeatProseOutput] = Field(default_factory=list)
+    beats: list[BeatProseOutput] = Field(min_length=1)
 
 
 class EnhancedFragmentProseOutput(BaseModel):
     """LLM output schema for enhanced fragment generation."""
 
     hook: SceneHook | None = None
-    content: str = Field(description="The generated prose content")
+    content: NonBlankText = Field(description="The generated prose content")
 
 
 class EnhancedStanzaProseOutput(BaseModel):
     """LLM output schema for enhanced stanza generation."""
 
     hook: SceneHook | None = None  # Opening line that hooks
-    lines: list[str] = Field(description="The lines of the stanza")
+    lines: StanzaLines = Field(description="The lines of the stanza")
 
 
 class BuildMetadata(BaseModel):
@@ -143,25 +153,25 @@ class SceneProseOutput(BaseModel):
     """LLM output schema for scene generation."""
 
     title: str = Field(description="Short scene title, 2-5 words")
-    content: str = Field(description="The generated prose content for this scene")
+    content: NonBlankText = Field(description="The generated prose content for this scene")
 
 
 class FragmentProseOutput(BaseModel):
     """LLM output schema for fragment generation."""
 
-    content: str = Field(description="The generated prose content for this fragment")
+    content: NonBlankText = Field(description="The generated prose content for this fragment")
 
 
 class StanzaProseOutput(BaseModel):
     """LLM output schema for stanza generation."""
 
-    lines: list[str] = Field(description="The lines of the stanza")
+    lines: StanzaLines = Field(description="The lines of the stanza")
 
 
 class PoemProseOutput(BaseModel):
     """LLM output schema for complete poem generation."""
 
-    content: str = Field(description="The complete poem text")
+    content: NonBlankText = Field(description="The complete poem text")
 
 
 __all__ = [

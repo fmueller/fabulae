@@ -152,6 +152,8 @@ def _format_beats(
         fmt: Literature format, used to supply a default word target when a beat omits one.
     """
     if not beats:
+        if enhanced:
+            return 'Write the complete scene as one beat with beat_id "beat-01".'
         return "No specific beats defined. Write a cohesive scene."
 
     effective_fmt = fmt or "novel"

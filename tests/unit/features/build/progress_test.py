@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import io
-import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from rich.console import Console
 
@@ -69,36 +68,25 @@ class TestBuildProgress:
     def test_start_unit_resets_unit_time(self) -> None:
         """start_unit() resets the unit timer."""
         progress = BuildProgress()
-        progress.start()
-
-        # Let some time pass
-        time.sleep(0.01)
-        progress.start_unit()
-        first_unit_start = progress._unit_start_time
-
-        # Let more time pass
-        time.sleep(0.01)
-        progress.start_unit()
-        second_unit_start = progress._unit_start_time
-
-        assert first_unit_start is not None
-        assert second_unit_start is not None
-        assert second_unit_start > first_unit_start
+        with patch("fabulae.features.build.progress.time") as clock:
+            clock.monotonic.return_value = 10.0
+            progress.start_unit()
+            clock.monotonic.return_value = 15.0
+            assert progress._get_unit_elapsed() == 5.0
+            progress.start_unit()
+            assert progress._get_unit_elapsed() == 0.0
 
     def test_unit_time_independent_of_total(self) -> None:
         """Unit elapsed time is independent of total elapsed time."""
         progress = BuildProgress()
-        progress.start()
-        time.sleep(0.02)
-
-        progress.start_unit()
-        unit_elapsed = progress._get_unit_elapsed()
-        total_elapsed = progress._get_total_elapsed()
-
-        # Total should be greater since it started before unit
-        assert total_elapsed > unit_elapsed
-        # Unit should be very small (just started)
-        assert unit_elapsed < 0.01
+        with patch("fabulae.features.build.progress.time") as clock:
+            clock.monotonic.return_value = 10.0
+            progress.start()
+            clock.monotonic.return_value = 15.0
+            progress.start_unit()
+            clock.monotonic.return_value = 17.0
+            assert progress._get_unit_elapsed() == 2.0
+            assert progress._get_total_elapsed() == 7.0
 
     def test_task_context_manager(self) -> None:
         """task() context manager works with spinner."""
