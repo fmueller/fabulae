@@ -5,52 +5,72 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
+
+env:
+  MISE_VERSION: "2026.12.7"
 
 jobs:
   lint-and-typecheck:
     name: Linting and Type Checking
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          enable-cache: true
-      - name: Set up Python
-        uses: actions/setup-python@v6
+          persist-credentials: false
+      - name: Require a stable release from the tip of main
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          test "$PRERELEASE" = false
+          test "$GITHUB_REF_TYPE" = tag
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          test "$(git rev-parse HEAD)" = "$main"
+      - uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14
         with:
-          python-version-file: '.python-version'
-      - name: Install dependencies
-        run: uv sync --locked --all-extras --dev --index pytorch-cpu
-      - name: Run ruff checks
-        run: uv run ruff check
-      - name: Run mypy for type checking
-        run: uv run mypy
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked
+      - run: mise run check
+      - name: Build and test distributions
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          test ! -e dist
+          mise run check:dist
+          mv dist/SHA256SUMS SHA256SUMS
+          sha256sum dist/*.whl dist/*.tar.gz | diff SHA256SUMS -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        with:
+          name: distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
 
   unit-tests:
     name: Unit Tests (Python ${{ matrix.python-version }})
-    needs: lint-and-typecheck
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          enable-cache: true
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v6
+          persist-credentials: false
+      - uses: jdx/mise-action@9e7f7633ff6f6d6048a9418a68d48f288f50eb14
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: uv sync --locked --all-extras --dev --index pytorch-cpu
-      - name: Run unit tests
-        run: uv run pytest -v
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked uv
+      - run: uv run --locked pytest
