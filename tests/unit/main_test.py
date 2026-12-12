@@ -2,19 +2,12 @@
 
 from pathlib import Path
 
-from typer.testing import CliRunner
+import pytest
 
 from fabulae import __version__
-from fabulae.main import app
-
-TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates"
-NOVEL_TEMPLATE_DIR = TEMPLATES_DIR / "novel"
-NOVELLA_TEMPLATE_DIR = TEMPLATES_DIR / "novella"
-SHORT_STORY_TEMPLATE_DIR = TEMPLATES_DIR / "short-story"
-POEM_TEMPLATE_DIR = TEMPLATES_DIR / "poem"
-MICRO_PROSE_TEMPLATE_DIR = TEMPLATES_DIR / "micro-prose"
-
-runner = CliRunner()
+from fabulae.main import TEMPLATES_DIR, app
+from fabulae.models import load_project
+from tests.conftest import runner, strip_ansi
 
 
 def test_version_command_shows_version() -> None:
@@ -62,11 +55,7 @@ def test_validate_command_succeeds(tmp_path: Path) -> None:
             }
         )
     )
-    (tmp_path / "world.yml").write_text(
-        yaml.dump(
-            {"facts": [{"id": "apiary", "type": "location", "name": "Apiary"}]}
-        )
-    )
+    (tmp_path / "world.yml").write_text(yaml.dump({"facts": [{"id": "apiary", "type": "location", "name": "Apiary"}]}))
 
     result = runner.invoke(app, ["validate", str(tmp_path)])
     assert result.exit_code == 0
@@ -80,74 +69,25 @@ def test_validate_command_fails_for_missing_manifest(tmp_path: Path) -> None:
     assert "Validation failed" in result.output
 
 
-
-def test_init_command_creates_novel_project_by_default(tmp_path: Path) -> None:
-    """Init command bootstraps a novel project by default."""
-    result = runner.invoke(app, ["init", str(tmp_path)])
+@pytest.mark.parametrize(
+    ("format_name", "extra_files"),
+    [
+        ("novel", {"characters.yml", "world.yml"}),
+        ("novella", set()),
+        ("short-story", {"characters.yml"}),
+        ("micro-prose", set()),
+        ("poem", set()),
+    ],
+)
+def test_init_command_creates_project(tmp_path: Path, format_name: str, extra_files: set[str]) -> None:
+    options = [] if format_name == "novel" else ["--format", format_name]
+    result = runner.invoke(app, ["init", *options, str(tmp_path)])
     assert result.exit_code == 0
-    assert "format: novel" in result.output
-
-    expected_files = {path.name for path in NOVEL_TEMPLATE_DIR.glob("*.yml")}
-    expected_files.add(".gitignore")  # Also copies .gitignore
-    created_files = {path.name for path in tmp_path.iterdir() if path.is_file()}
-    assert expected_files
-    assert created_files == expected_files
-
-    assert (tmp_path / "fabulae.yml").read_text(encoding="utf-8") == (
-        NOVEL_TEMPLATE_DIR / "fabulae.yml"
-    ).read_text(encoding="utf-8")
-
-
-def test_init_command_creates_poem_project(tmp_path: Path) -> None:
-    """Init command with --format poem creates a poem project."""
-    result = runner.invoke(app, ["init", "--format", "poem", str(tmp_path)])
-    assert result.exit_code == 0
-    assert "format: poem" in result.output
-
-    expected_files = {path.name for path in POEM_TEMPLATE_DIR.glob("*.yml")}
-    expected_files.add(".gitignore")  # Also copies .gitignore
-    created_files = {path.name for path in tmp_path.iterdir() if path.is_file()}
-    assert expected_files
-    assert created_files == expected_files
-
-
-def test_init_command_creates_micro_prose_project(tmp_path: Path) -> None:
-    """Init command with --format micro-prose creates a micro-prose project."""
-    result = runner.invoke(app, ["init", "--format", "micro-prose", str(tmp_path)])
-    assert result.exit_code == 0
-    assert "format: micro-prose" in result.output
-
-    expected_files = {path.name for path in MICRO_PROSE_TEMPLATE_DIR.glob("*.yml")}
-    expected_files.add(".gitignore")  # Also copies .gitignore
-    created_files = {path.name for path in tmp_path.iterdir() if path.is_file()}
-    assert expected_files
-    assert created_files == expected_files
-
-
-def test_init_command_creates_novella_project(tmp_path: Path) -> None:
-    """Init command with --format novella creates a novella project."""
-    result = runner.invoke(app, ["init", "--format", "novella", str(tmp_path)])
-    assert result.exit_code == 0
-    assert "format: novella" in result.output
-
-    expected_files = {path.name for path in NOVELLA_TEMPLATE_DIR.glob("*.yml")}
-    expected_files.add(".gitignore")  # Also copies .gitignore
-    created_files = {path.name for path in tmp_path.iterdir() if path.is_file()}
-    assert expected_files
-    assert created_files == expected_files
-
-
-def test_init_command_creates_short_story_project(tmp_path: Path) -> None:
-    """Init command with --format short-story creates a short-story project."""
-    result = runner.invoke(app, ["init", "--format", "short-story", str(tmp_path)])
-    assert result.exit_code == 0
-    assert "format: short-story" in result.output
-
-    expected_files = {path.name for path in SHORT_STORY_TEMPLATE_DIR.glob("*.yml")}
-    expected_files.add(".gitignore")  # Also copies .gitignore
-    created_files = {path.name for path in tmp_path.iterdir() if path.is_file()}
-    assert expected_files
-    assert created_files == expected_files
+    assert f"format: {format_name}" in strip_ansi(result.output)
+    assert load_project(tmp_path).plot.format == format_name
+    expected_files = {"fabulae.yml", "plot.yml", "style.yml", ".gitignore"} | extra_files
+    assert {path.name for path in tmp_path.iterdir() if path.is_file()} == expected_files
+    assert (tmp_path / "fabulae.yml").read_bytes() == (TEMPLATES_DIR / format_name / "fabulae.yml").read_bytes()
 
 
 def test_init_command_format_short_flag(tmp_path: Path) -> None:
@@ -171,7 +111,8 @@ def test_init_command_fails_on_existing_files(tmp_path: Path) -> None:
 
     result = runner.invoke(app, ["init", str(tmp_path)])
     assert result.exit_code == 1
-    assert "already exist" in result.output
+    assert "already exist" in strip_ansi(result.output)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == {"fabulae.yml": b"version: 9.9.9"}
 
 
 def test_init_command_overwrites_with_force(tmp_path: Path) -> None:
@@ -180,6 +121,4 @@ def test_init_command_overwrites_with_force(tmp_path: Path) -> None:
 
     result = runner.invoke(app, ["init", "--force", str(tmp_path)])
     assert result.exit_code == 0
-    assert (tmp_path / "fabulae.yml").read_text(encoding="utf-8") == (
-        NOVEL_TEMPLATE_DIR / "fabulae.yml"
-    ).read_text(encoding="utf-8")
+    assert (tmp_path / "fabulae.yml").read_bytes() == (TEMPLATES_DIR / "novel" / "fabulae.yml").read_bytes()

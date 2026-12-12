@@ -412,9 +412,7 @@ class VariationEngine:
 
         # Select and assign variation points from the story shape
         selected_variation_points = self._select_variation_points()
-        selected_variation_points = self._assign_variation_points_to_scenes(
-            selected_variation_points, positions
-        )
+        selected_variation_points = self._assign_variation_points_to_scenes(selected_variation_points, positions)
 
         # Track character focus distribution for balancing
         character_focus_count: dict[str, int] = {char_id: 0 for char_id in character_ids}

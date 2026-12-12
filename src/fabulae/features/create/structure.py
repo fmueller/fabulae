@@ -137,9 +137,7 @@ def generate_plot_graph(
 
     # If variation points were provided but not yet assigned to scenes, assign them now
     if selected_variation_points:
-        selected_variation_points = _assign_variation_points_to_scenes(
-            selected_variation_points, positions, rng
-        )
+        selected_variation_points = _assign_variation_points_to_scenes(selected_variation_points, positions, rng)
 
     # Create beat slots for each scene
     _create_beat_slots_for_scenes(graph, shape, format, variation, rng, selected_variation_points)
@@ -351,9 +349,7 @@ def _assign_characters_to_scenes(graph: PlotGraph, shape: StoryShape | None, rng
 
         act_position = scene_idx / max(1, total_scenes - 1) if total_scenes > 1 else 0.5
 
-        min_chars, max_chars = _get_character_count_range(
-            scene.position_label, act_position, len(character_ids)
-        )
+        min_chars, max_chars = _get_character_count_range(scene.position_label, act_position, len(character_ids))
 
         target_count = rng.randint(min_chars, max_chars)
 

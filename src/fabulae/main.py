@@ -65,7 +65,7 @@ app.add_typer(stanza_app, name="stanza")
 
 
 DEFAULT_PROJECT_PATH = Path(".")
-TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates"
+TEMPLATES_DIR = Path(__file__).resolve().parent / "data" / "templates"
 
 
 @app.command(name="validate", help="Validate a Fabulae project directory.")

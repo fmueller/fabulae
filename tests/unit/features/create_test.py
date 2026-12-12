@@ -1360,7 +1360,7 @@ def test_language_override_flows_to_output_files(
             format_value,
             LLMConfig(),
             output_dir=tmp_path,
-            options=CreateOptions(seed=seed, idea_language="fr", full=True, no_shape=True)
+            options=CreateOptions(seed=seed, idea_language="fr", full=True, no_shape=True),
         )
     )
 
@@ -1409,7 +1409,7 @@ def test_language_detection_from_idea_when_no_override(
             format_value,
             LLMConfig(),
             output_dir=tmp_path,
-            options=CreateOptions(seed=seed, full=True, no_shape=True)
+            options=CreateOptions(seed=seed, full=True, no_shape=True),
         )
     )
 
@@ -1457,7 +1457,7 @@ def test_language_defaults_to_english_when_not_detected(
             format_value,
             LLMConfig(),
             output_dir=tmp_path,
-            options=CreateOptions(seed=seed, full=True, no_shape=True)
+            options=CreateOptions(seed=seed, full=True, no_shape=True),
         )
     )
 

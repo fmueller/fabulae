@@ -214,9 +214,7 @@ class TestVariationPointAssignment:
                     f"VP with position {vp.position} assigned to scene with position {scene_position}"
                 )
 
-    def test_assignment_with_anywhere_position(
-        self, shape_with_anywhere_position: StoryShape
-    ) -> None:
+    def test_assignment_with_anywhere_position(self, shape_with_anywhere_position: StoryShape) -> None:
         """Variation points with 'anywhere' position can go to any scene."""
         config = VariationConfig(seed=42)
         engine = VariationEngine(shape_with_anywhere_position, config)
@@ -325,9 +323,7 @@ class TestVariationPointReproducibility:
 class TestVariationPointsInProjectVariation:
     """Test that variation points are included in ProjectVariation."""
 
-    def test_project_variation_includes_selected_points(
-        self, sample_shape: StoryShape
-    ) -> None:
+    def test_project_variation_includes_selected_points(self, sample_shape: StoryShape) -> None:
         """ProjectVariation should include selected_variation_points field."""
         config = VariationConfig(seed=42)
         engine = VariationEngine(sample_shape, config)

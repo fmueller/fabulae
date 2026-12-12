@@ -1,15 +1,20 @@
 [project]
 name = "fabulae"
 version = "0.1.0"
-description = "Add your description here"
+description = "Build and validate YAML story projects and generate narrative drafts from the command line"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "docs/THIRD_PARTY_LICENSE_AUDIT.md"]
 requires-python = ">=3.10"
 dependencies = [
+    "httpx>=0.27",
     "lingua-language-detector>=2.1.1",
     "pydantic>=2.12.5",
-    "pydantic-ai-slim[openai]>=1.39.0",
+    "pydantic-ai-slim[openai]>=1.39.0,<2",
     "pyyaml>=6.0.3",
+    "rich>=13",
     "textual>=6.11.0",
+    "tomli>=2; python_version < '3.11'",
     "typer>=0.21.0",
 ]
 
@@ -17,7 +22,7 @@ dependencies = [
 fabulae = "fabulae.main:main"
 
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
@@ -28,24 +33,24 @@ dev = [
     "faker>=40.1.0",
     "mypy>=1.19.1",
     "pytest>=9.0.2",
+    "pytest-socket>=0.8.1",
     "ruff>=0.14.10",
     "textual-dev>=1.8.0",
+    "tomli>=2",  # mypy targets Python 3.10 even on newer interpreters
     "types-pyyaml>=6.0.12",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Pytest otherwise skips features/build, and both build and create have a progress_test.py.
+norecursedirs = [".*", "__pycache__"]
+addopts = "--import-mode=importlib --strict-config --strict-markers --disable-socket --allow-unix-socket"
 
 [tool.mypy]
 python_version = "3.10"
 mypy_path = "src"
 files = "src/**/*.py,tests/**/*.py"
 strict = true
-check_untyped_defs = true
-disallow_untyped_calls = true
-disallow_untyped_defs = true
-warn_unused_ignores = true
-
-[[tool.mypy.overrides]]
-module = ["frontmatter", "yaml", "tomli", "tomllib"]
-ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 120
@@ -69,4 +74,5 @@ select = [
 fabulae = [
     "data/**/*.yml",
     "data/**/*.yaml",
+    "data/templates/*/.gitignore",
 ]

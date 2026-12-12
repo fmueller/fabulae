@@ -130,8 +130,7 @@ class ContinuitySummary(BaseModel):
     open_threads: list[str] = Field(
         default_factory=list,
         description=(
-            "Unresolved dialogue threads: promises, unanswered questions, "
-            "unfinished arguments, or topics left hanging"
+            "Unresolved dialogue threads: promises, unanswered questions, unfinished arguments, or topics left hanging"
         ),
     )
     emotional_states: list[str] = Field(

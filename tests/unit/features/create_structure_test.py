@@ -395,9 +395,7 @@ class TestCharacterAssignmentVariation:
         if not protagonist_ids:
             return  # Skip if no protagonist (shouldn't happen, but defensive)
 
-        scenes_with_protagonist = sum(
-            1 for s in graph.scenes if any(pid in s.character_ids for pid in protagonist_ids)
-        )
+        scenes_with_protagonist = sum(1 for s in graph.scenes if any(pid in s.character_ids for pid in protagonist_ids))
         protagonist_percentage = scenes_with_protagonist / len(graph.scenes)
 
         # Protagonist should appear in at least 60% of scenes

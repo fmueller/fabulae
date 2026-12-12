@@ -306,10 +306,7 @@ class TestValidateTitleDiversity:
 
     def _create_project_with_chapters(self, titles: list[str]) -> Project:
         """Create a minimal project with the given chapter titles."""
-        chapters = [
-            Chapter(id=f"chapter-{i+1:02d}", title=title, scene_ids=[])
-            for i, title in enumerate(titles)
-        ]
+        chapters = [Chapter(id=f"chapter-{i + 1:02d}", title=title, scene_ids=[]) for i, title in enumerate(titles)]
         plot = Plot(
             format="novel",
             premise="Test premise",
@@ -321,21 +318,25 @@ class TestValidateTitleDiversity:
 
     def test_validate_title_diversity_no_issues(self) -> None:
         """Test that diverse titles produce no warnings."""
-        project = self._create_project_with_chapters([
-            "A Fateful Meeting",
-            "Shadows in the Palace",
-            "The Final Reckoning",
-        ])
+        project = self._create_project_with_chapters(
+            [
+                "A Fateful Meeting",
+                "Shadows in the Palace",
+                "The Final Reckoning",
+            ]
+        )
         warnings = validate_title_diversity(project)
         assert len(warnings) == 0
 
     def test_validate_title_diversity_detects_similar_titles(self) -> None:
         """Test that similar titles produce warnings."""
-        project = self._create_project_with_chapters([
-            "The Journey Begins",
-            "The Journey Continues",
-            "The Journey's End",
-        ])
+        project = self._create_project_with_chapters(
+            [
+                "The Journey Begins",
+                "The Journey Continues",
+                "The Journey's End",
+            ]
+        )
         warnings = validate_title_diversity(project)
         assert len(warnings) > 0
         # Should detect either uniform starters or similar titles (or both)

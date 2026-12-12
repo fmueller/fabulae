@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import os
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any, cast
@@ -25,6 +26,13 @@ def strip_ansi(text: str) -> str:
 
 
 runner = CliRunner()
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # Windows asyncio uses loopback TCP for its event loop's socket pair.
+    if sys.platform == "win32":
+        for item in items:
+            item.add_marker(pytest.mark.allow_hosts(["127.0.0.1"]))
 
 
 @pytest.fixture

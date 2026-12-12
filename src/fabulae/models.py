@@ -507,8 +507,7 @@ def sanitize_project(project: Project) -> list[str]:
                 scene.location = None
             elif world_facts[scene.location].type != "location":
                 warnings.append(
-                    f"Removed location {scene.location!r} from scene {scene.id!r} "
-                    f"(world fact is not type 'location')"
+                    f"Removed location {scene.location!r} from scene {scene.id!r} (world fact is not type 'location')"
                 )
                 scene.location = None
 

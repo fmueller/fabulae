@@ -4,7 +4,7 @@ Fabulae is a CLI toolkit for building narratives from YAML building blocks. The 
 
 **CLI Layer** (`src/fabulae/main.py`): Typer-based command wiring only. Command functions live in `src/fabulae/features/<slice>/cli.py` and should call feature services while avoiding embedded business logic. Entry point is `fabulae = "fabulae.main:main"`.
 
-**Feature Slices** (`src/fabulae/features/`): Each feature owns its prompts, schemas, and service logic (e.g., `create/`, `build/`, `check/`, `doctor/`, `entities/`, `tui/`, `history/`). The CLI and TUI should call into these services to share behavior.
+**Feature Slices** (`src/fabulae/features/`): Each feature owns its prompts, schemas, and service logic (`create/`, `build/`, `entities/`, `history/`). The planned terminal UI should reuse those services.
 
 **Shared LLM + Prompts**:
 - `src/fabulae/llm/` for `LLMConfig`, agent factory, config resolution, and connectivity tests.
@@ -19,7 +19,7 @@ Fabulae is a CLI toolkit for building narratives from YAML building blocks. The 
 
 **File I/O**: `load_project(path)` and `save_project(project, path)` handle all YAML serialization with validation.
 
-**Template System**: `templates/` contains project templates for different formats:
+**Template System**: `src/fabulae/data/templates/` ships with the package so `init` works outside a checkout:
 - `novel/` - Full novel template with characters, world, style
 - `novella/` - Condensed prose template
 - `short-story/` - Minimal prose template
@@ -199,7 +199,7 @@ src/fabulae/           # Main package
 ├── llm/               # Shared LLM config, agent factory
 ├── prompts/           # Shared prompt helpers
 ├── history/           # History manager, models, state
-├── data/              # Static data (story shapes)
+├── data/              # Story shapes and project templates
 └── features/          # Vertical slices
     ├── create/        # Project generation from ideas
     ├── build/         # Narrative prose generation
@@ -208,12 +208,9 @@ src/fabulae/           # Main package
     ├── entities/      # Entity CRUD commands
     ├── tui/           # Terminal UI (planned)
     └── history/       # History CLI commands
-templates/             # Project templates (novel, poem, etc.)
 tests/                 # Pytest suites
-├── unit/              # Unit tests mirroring src/ structure
-backlog/               # Task management (backlog.md)
-openspec/              # Spec-driven development (OpenSpec)
-docs/
-├── decisions/         # Architecture Decision Records
-└── learnings/         # Patterns, runbooks, gotchas
+└── unit/              # Unit tests mirroring src/ structure
+planning/              # Taskrail execution state and tasks
+specs/                 # Versioned specifications
+docs/decisions/        # Architecture Decision Records
 ```

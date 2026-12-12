@@ -947,9 +947,7 @@ class TestBuildService:
         mock_result.output = SceneProseOutput(title="Test Title", content="Content.")
 
         summary_mock = AsyncMock()
-        summary_mock.output = type(
-            "Summary", (), {"summary": "Summary.", "open_threads": [], "emotional_states": []}
-        )()
+        summary_mock.output = type("Summary", (), {"summary": "Summary.", "open_threads": [], "emotional_states": []})()
 
         with patch("fabulae.features.build.scene_builder.create_agent") as mock_create:
             mock_agent = AsyncMock()
@@ -1016,9 +1014,7 @@ class TestBuildService:
         mock_result.output = SceneProseOutput(title="Test Title", content="Content.")
 
         summary_mock = AsyncMock()
-        summary_mock.output = type(
-            "Summary", (), {"summary": "Summary.", "open_threads": [], "emotional_states": []}
-        )()
+        summary_mock.output = type("Summary", (), {"summary": "Summary.", "open_threads": [], "emotional_states": []})()
 
         progress = MagicMock()
 
