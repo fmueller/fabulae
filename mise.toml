@@ -1,0 +1,13 @@
+[tools]
+"github:tessariq/taskrail" = "0.4.0"
+lefthook = "2.1.10"
+uv = "0.12.9"
+
+[tasks.setup]
+description = "Install pinned tools, sync dependencies and install repository hooks"
+run = [
+  "mise install --locked",
+  "uv sync --locked --dev",
+  "git config --local core.hooksPath \"$(git rev-parse --path-format=absolute --git-common-dir)/hooks\"",
+  "lefthook install --force",
+]

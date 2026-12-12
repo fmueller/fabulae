@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=2026.12.7
+bin="$HOME/.local/bin"
+case "$(uname -m)" in
+    x86_64)
+        arch=x64
+        archive_sha=397c10417abb1f035e26cb2f9abef1c7450148f84776394cdd95caae8148007f
+        binary_sha=76af7c63ab8c198f9a3e071839b6b3d1b68697d39e99b9af7d3b3c103abefc1d
+        ;;
+    aarch64|arm64)
+        arch=arm64
+        archive_sha=3086f048884c3666f62436c4c0aa953e27c49a00e07a2f72f331582eb42d62e8
+        binary_sha=c62afb6a98df20fb9c874c69df6deea0e22390a47e3f5360c1a8977741307740
+        ;;
+    *) echo "Unsupported orb architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+echo "Checking mise $version"
+mkdir -p "$bin"
+if [[ ! -x $bin/mise ]] || ! echo "$binary_sha  $bin/mise" | sha256sum --check --status; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl --compressed -fsSL --retry 3 --max-time 120 \
+        "https://github.com/jdx/mise/releases/download/v$version/mise-v$version-linux-$arch.tar.xz" \
+        -o "$tmp/mise.tar.xz"
+    echo "$archive_sha  $tmp/mise.tar.xz" | sha256sum --check
+    tar -xJf "$tmp/mise.tar.xz" -C "$tmp" mise/bin/mise
+    echo "$binary_sha  $tmp/mise/bin/mise" | sha256sum --check
+    install -m755 "$tmp/mise/bin/mise" "$bin/mise"
+fi
+echo "mise ready in ${SECONDS}s"
+
+export PATH="$bin:$PATH"
+mise trust mise.toml
+time mise run --yes setup
+
+# Agent shells don't source a mise activation script. Use mise's named shims.
+for tool in taskrail lefthook uv; do
+    if [[ ! -e $bin/$tool && ! -L $bin/$tool ]]; then
+        ln -s mise "$bin/$tool"
+    fi
+    if [[ ! -x $(command -v "$tool") ]]; then
+        echo "Cannot find $tool on PATH. Check the existing entry at $bin/$tool." >&2
+        exit 1
+    fi
+done
