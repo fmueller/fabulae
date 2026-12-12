@@ -73,6 +73,43 @@ def test_provider_settings_reach_agent(
     assert (config.model, config.temperature, config.seed) == ("explicit-model", 0.0, 0)
 
 
+def test_edit_keeps_novel_plot_pattern(tmp_path: Path) -> None:
+    import yaml
+
+    project = tmp_path / "novel"
+    assert runner.invoke(app, ["init", str(project)]).exit_code == 0
+    plot = project / "plot.yml"
+    original = yaml.safe_load(plot.read_text())
+    result = runner.invoke(app, ["beat", "edit", str(project), "silence", "--summary", "Hush"])
+    assert result.exit_code == 0, result.output
+    updated = yaml.safe_load(plot.read_text())
+    assert updated["scenes"][0]["beats"][0]["summary"] == "Hush"
+    assert updated["plot_pattern"] == original["plot_pattern"]
+    assert updated["plot_pattern_beats"] == original["plot_pattern_beats"]
+
+    note = {"type": "note", "text": "Keep this detail"}
+    extra = [{"scene": "dawn-inspection"}, {"scene_beat": "reveal"}, note]
+    updated["plot_pattern_beats"].extend(extra)
+    plot.write_text(yaml.safe_dump(updated))
+    result = runner.invoke(app, ["scene", "add", str(project), "--id", "dusk", "--chapter", "discovery"])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(app, ["beat", "move", str(project), "silence", "--to-scene", "dusk"])
+    assert result.exit_code == 0, result.output
+    setup, payoff = original["plot_pattern_beats"]
+    moved_setup = {**setup, "scene": "dusk"}
+    assert yaml.safe_load(plot.read_text())["plot_pattern_beats"] == [moved_setup, payoff, *extra]
+
+    result = runner.invoke(app, ["scene", "remove", str(project), "dawn-inspection", "--force"])
+    assert result.exit_code == 0, result.output
+    assert yaml.safe_load(plot.read_text())["plot_pattern_beats"] == [moved_setup, note]
+
+    result = runner.invoke(app, ["beat", "remove", str(project), "silence", "--force"])
+    assert result.exit_code == 0, result.output
+    updated = yaml.safe_load(plot.read_text())
+    assert updated["plot_pattern_beats"] == [note]
+    assert updated["plot_pattern"] == original["plot_pattern"]
+
+
 def test_validate_command_succeeds(tmp_path: Path) -> None:
     """Validate command succeeds for a minimal project."""
     import yaml

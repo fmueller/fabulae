@@ -232,6 +232,10 @@ def move(
     else:
         target_scene.beats.append(beat)
 
+    for mapping in project.plot.plot_pattern_beats:
+        if mapping.get("scene_beat") == beat_id:
+            mapping["scene"] = to_scene
+
     save_project(project, project_dir)
     typer.echo(f"Moved beat '{beat_id}' from '{source_scene.id}' to '{to_scene}'")
 
@@ -267,6 +271,9 @@ def remove(
         return
 
     scene.beats = [b for b in scene.beats if b.id != beat_id]
+    project.plot.plot_pattern_beats = [
+        mapping for mapping in project.plot.plot_pattern_beats if mapping.get("scene_beat") != beat_id
+    ]
     save_project(project, project_dir)
     typer.echo(f"Removed beat: {beat_id}")
 

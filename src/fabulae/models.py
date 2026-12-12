@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 from collections import defaultdict
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Annotated, Literal
 
 import yaml
@@ -166,6 +170,8 @@ class Plot(BaseModel):
     themes: list[SemanticValue] = Field(default_factory=list)
     hook: Hook | None = None
     stakes: Stakes | None = None
+    plot_pattern: str | None = None
+    plot_pattern_beats: list[dict[str, object]] = Field(default_factory=list)
 
     # Prose formats (novel, novella, short-story)
     chapters: list[Chapter] = Field(default_factory=list)
@@ -314,16 +320,68 @@ def load_yaml_file(path: Path) -> dict[str, object]:
 
 def save_yaml_file(path: Path, data: dict[str, object]) -> None:
     """Save a dictionary to a YAML file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as f:
-        yaml.dump(
-            data,
-            f,
-            Dumper=yaml.SafeDumper,
-            default_flow_style=False,
-            allow_unicode=True,
-            sort_keys=False,
-        )
+    _save_yaml_files({path: data})
+
+
+def _preserve_access(target: Path, staged: Path) -> None:
+    # A writable parent directory alone would let replace() overwrite a read-only file.
+    with target.open("r+b") as original:
+        stat = os.fstat(original.fileno())
+    if hasattr(os, "chown"):
+        os.chown(staged, stat.st_uid, stat.st_gid)
+    shutil.copymode(target, staged)
+    if hasattr(os, "listxattr"):
+        acl = "system.posix_acl_access"
+        attributes = os.listxattr(target)
+        for name in attributes:
+            if name == acl or name.startswith("user."):
+                os.setxattr(staged, name, os.getxattr(target, name))
+        if acl not in attributes and acl in os.listxattr(staged):
+            os.removexattr(staged, acl)
+
+
+def _save_yaml_files(files: dict[Path, dict[str, object]]) -> None:
+    """Stage every write on its destination filesystem before replacing live files."""
+    recovery: set[Path] = set()
+
+    def restore(backup: Path, target: Path) -> None:
+        try:
+            backup.replace(target)
+        except OSError as exc:
+            recovery.add(backup.parent)
+            raise OSError(f"Could not restore {target}. Original retained at {backup}: {exc}") from exc
+
+    def cleanup(folder: Path) -> None:
+        if folder not in recovery:
+            shutil.rmtree(folder)
+
+    with ExitStack() as staging, ExitStack() as rollback:
+        pending: list[tuple[Path, Path, Path | None]] = []
+        for path, data in files.items():
+            target = path.resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            folder = Path(mkdtemp(prefix=".fabulae-save-", dir=target.parent))
+            staging.callback(cleanup, folder)
+            staged = folder / "new"
+            with staged.open("w", encoding="utf-8") as stream:
+                yaml.safe_dump(data, stream, allow_unicode=True, sort_keys=False)
+            backup = None
+            if target.exists():
+                if target.read_bytes() == staged.read_bytes():
+                    continue
+                _preserve_access(target, staged)
+                backup = folder / "original"
+                shutil.copy2(target, backup)
+                _preserve_access(target, backup)
+            pending.append((target, staged, backup))
+
+        for target, staged, backup in pending:
+            staged.replace(target)
+            if backup is not None:
+                rollback.callback(restore, backup, target)
+            else:
+                rollback.callback(target.unlink)
+        rollback.pop_all()
 
 
 def _dump_plot(plot: Plot) -> dict[str, object]:
@@ -590,26 +648,26 @@ def load_project(path: Path) -> Project:
 
 def save_project(project: Project, path: Path) -> None:
     """Save a Fabulae project to a directory structure."""
-    _validate_project(project)
-    path.mkdir(parents=True, exist_ok=True)
-
     config = project.config
     paths = config.paths or ProjectPaths()
-    save_yaml_file(path / "fabulae.yml", config.model_dump(exclude_none=True))
+    world_path = path / paths.world
+    style_path = path / paths.style
 
-    plot_path = path / paths.plot
-    save_yaml_file(plot_path, _dump_plot(project.plot))
+    # Omitted optional files survive a save and will be read on the next load.
+    retained: dict[str, World | Style] = {}
+    if project.world is None and world_path.exists():
+        retained["world"] = World.model_validate(load_yaml_file(world_path))
+    if project.style is None and style_path.exists():
+        retained["style"] = Style.model_validate(load_yaml_file(style_path))
+    _validate_project(project.model_copy(update=retained))
 
-    characters_path = path / paths.characters
-    save_yaml_file(
-        characters_path,
-        CharactersFile(characters=project.characters).model_dump(exclude_none=True),
-    )
-
+    files = {
+        path / "fabulae.yml": config.model_dump(exclude_none=True),
+        path / paths.plot: _dump_plot(project.plot),
+        path / paths.characters: CharactersFile(characters=project.characters).model_dump(exclude_none=True),
+    }
     if project.world:
-        world_path = path / paths.world
-        save_yaml_file(world_path, project.world.model_dump(exclude_none=True))
-
+        files[world_path] = project.world.model_dump(exclude_none=True)
     if project.style:
-        style_path = path / paths.style
-        save_yaml_file(style_path, project.style.model_dump(exclude_none=True, by_alias=True))
+        files[style_path] = project.style.model_dump(exclude_none=True, by_alias=True)
+    _save_yaml_files(files)

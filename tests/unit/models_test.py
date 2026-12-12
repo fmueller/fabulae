@@ -1,5 +1,6 @@
 """Tests for the Fabulae data models."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -331,6 +332,71 @@ class TestFormatSupport:
 
 class TestFileIO:
     """Tests for file I/O helpers."""
+
+    def test_failed_save_preserves_existing_files(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from unittest.mock import Mock
+
+        project = Project(config=ProjectConfig(title="Before"), plot=Plot(premise="Old", scenes=[Scene(id="one")]))
+        save_project(project, tmp_path)
+        before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+        project.config.title = "After"
+        project.plot.premise = "New"
+        monkeypatch.setattr("yaml.dump_all", Mock(side_effect=[None, OSError("disk full")]))
+        with pytest.raises(OSError, match="disk full"):
+            save_project(project, tmp_path)
+        assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+    @pytest.mark.parametrize("restore_fails", [False, True])
+    def test_recover_after_partial_save(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_fails: bool
+    ) -> None:
+        project = Project(config=ProjectConfig(title="Before"), plot=Plot(premise="Old", scenes=[Scene(id="one")]))
+        save_project(project, tmp_path)
+        before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+        project.config.title = "After"
+        project.plot.premise = "New"
+        replace = Path.replace
+
+        def fail_late(source: Path, target: Path) -> Path:
+            if target.name == "plot.yml" or (restore_fails and source.read_bytes() == before["fabulae.yml"]):
+                raise OSError("replace failed")
+            return replace(source, target)
+
+        monkeypatch.setattr(Path, "replace", fail_late)
+        with pytest.raises(OSError) as error:
+            save_project(project, tmp_path)
+        if restore_fails:
+            (backup,) = (p for p in tmp_path.rglob("*") if p.is_file() and p.read_bytes() == before["fabulae.yml"])
+            assert str(backup) in str(error.value)
+        else:
+            assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+    def test_read_only_plot_prevents_partial_save(self, tmp_path: Path) -> None:
+        project = Project(config=ProjectConfig(title="Before"), plot=Plot(premise="Old", scenes=[Scene(id="one")]))
+        save_project(project, tmp_path)
+        plot = tmp_path / "plot.yml"
+        plot.chmod(0o444)
+        if os.access(plot, os.W_OK):
+            pytest.skip("Current user can write read-only files")
+        project.config.title = "After"
+        project.plot.premise = "New"
+        with pytest.raises(PermissionError):
+            save_project(project, tmp_path)
+        saved = load_project(tmp_path)
+        assert saved.config.title == "Before"
+        assert saved.plot.premise == "Old"
+
+    def test_save_validates_retained_world(self, tmp_path: Path) -> None:
+        project = Project(
+            config=ProjectConfig(title="Before"),
+            plot=Plot(premise="Old", scenes=[Scene(id="one")]),
+            world=World(facts=[WorldFact(id="apiary", type="location", name="The apiary")]),
+        )
+        save_project(project, tmp_path)
+        replacement = Project(config=ProjectConfig(), plot=Plot(premise="New", scenes=[Scene(id="apiary")]))
+        with pytest.raises(ValueError, match="Duplicate IDs"):
+            save_project(replacement, tmp_path)
+        assert load_project(tmp_path) == project
 
     def test_load_project_from_directory(self, tmp_path: Path) -> None:
         """load_project correctly loads a project from directory structure."""

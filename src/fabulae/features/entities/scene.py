@@ -325,6 +325,12 @@ def remove(
         chapter.scene_ids = [sid for sid in chapter.scene_ids if sid != scene_id]
 
     project.plot.scenes = [s for s in project.plot.scenes if s.id != scene_id]
+    removed_beats = [beat.id for beat in scene.beats]
+    project.plot.plot_pattern_beats = [
+        mapping
+        for mapping in project.plot.plot_pattern_beats
+        if mapping.get("scene") != scene_id and mapping.get("scene_beat") not in removed_beats
+    ]
 
     save_project(project, project_dir)
     typer.echo(f"Removed scene: {scene_id}")
